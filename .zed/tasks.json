@@ -1,0 +1,16 @@
+[
+  {
+    "label": "Configure (CMake)",
+    "command": "C:/Qt/Tools/CMake_64/bin/cmake.exe",
+    "args": ["--preset", "default"]
+  },
+  {
+    "label": "Build",
+    "command": "C:/Qt/Tools/CMake_64/bin/cmake.exe",
+    "args": ["--build", "--preset", "default"]
+  },
+  {
+    "label": "Run",
+    "command": "./build/NeuralBoundary2D.exe"
+  }
+]

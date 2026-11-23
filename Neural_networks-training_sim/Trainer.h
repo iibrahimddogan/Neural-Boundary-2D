@@ -32,7 +32,6 @@ private slots:
     void save_data();
     void load_data();
     void train_network();
-    void train_multiclass();
 
 private:
     Ui::TrainerClass ui;
@@ -48,4 +47,5 @@ private:
 
     bool ensureInputDim();
     void addPoint(const double* x, int cls);
+    void clearData();
 };

@@ -1,4 +1,5 @@
 #include "Trainer.h"
+#include "Process.h"
 #include <QPen>
 #include <QBrush>
 #include <QColor>
@@ -9,98 +10,22 @@
 #include <QGraphicsPixmapItem>
 #include <QImage>
 #include <QPixmap>
-#include <cmath>
 #include <cstdlib>
+#include <ctime>
+#include <filesystem>
 #include <fstream>
 
 static const QColor Colors[9] = {
-    QColor(228,  26,  28),   // 1 - kirmizi
-    QColor( 55, 126, 184),   // 2 - mavi
-    QColor( 77, 175,  74),   // 3 - yesil
-    QColor(152,  78, 163),   // 4 - mor
-    QColor(255, 127,   0),   // 5 - turuncu
-    QColor(166,  86,  40),   // 6 - kahverengi
-    QColor(247, 129, 191),   // 7 - pembe
-    QColor(  0, 160, 160),   // 8 - turkuaz
-    QColor( 80,  80,  80)    // 9 - koyu gri
+    QColor(228,  26,  28),   // 1 - red
+    QColor( 55, 126, 184),   // 2 - blue
+    QColor( 77, 175,  74),   // 3 - green
+    QColor(152,  78, 163),   // 4 - purple
+    QColor(255, 127,   0),   // 5 - orange
+    QColor(166,  86,  40),   // 6 - brown
+    QColor(247, 129, 191),   // 7 - pink
+    QColor(  0, 160, 160),   // 8 - cyan
+    QColor( 80,  80,  80)    // 9 - dark gray
 };
-
-// mean-variance parameters of the training set
-static void computeMeanVariance(const double* data, int count, int dim,
-                                double* mean, double* sigma)
-{
-    if (count <= 0 || dim <= 0)
-        return;
-
-    for (int d = 0; d < dim; d++)
-    {
-        mean[d] = 0.0;
-        sigma[d] = 0.0;
-    }
-
-    for (int i = 0; i < count; i++)
-        for (int d = 0; d < dim; d++)
-            mean[d] += data[i * dim + d];
-
-    for (int d = 0; d < dim; d++)
-        mean[d] /= count;
-
-    for (int i = 0; i < count; i++)
-    {
-        for (int d = 0; d < dim; d++)
-        {
-            const double diff = data[i * dim + d] - mean[d];
-            sigma[d] += diff * diff;
-        }
-    }
-
-    for (int d = 0; d < dim; d++)
-    {
-        sigma[d] = std::sqrt(sigma[d] / count);
-
-        if (sigma[d] < 1e-8)
-            sigma[d] = 1.0;
-    }
-}
-
-// z-score normalization with the parameters computed above
-static void normalizeSamples(const double* data, int count, int dim,
-                             const double* mean, const double* sigma,
-                             double* normalized)
-{
-    for (int i = 0; i < count; i++)
-        for (int d = 0; d < dim; d++)
-            normalized[i * dim + d] =
-                (data[i * dim + d] - mean[d]) / sigma[d];
-}
-
-// Maps used class labels to compact neuron indices. This allows gaps
-// such as using class 2 and class 9 only.
-static int buildClassMapping(const int* target, int count,
-                             int* labelToIndex, int* indexToLabel)
-{
-    for (int i = 0; i < 9; i++)
-        labelToIndex[i] = -1;
-
-    int classCount = 0;
-
-    for (int i = 0; i < count; i++)
-    {
-        const int label = target[i];
-
-        if (label < 0 || label >= 9)
-            return -1;
-
-        if (labelToIndex[label] == -1)
-        {
-            labelToIndex[label] = classCount;
-            indexToLabel[classCount] = label;
-            classCount++;
-        }
-    }
-
-    return classCount;
-}
 
 PlaneScene::PlaneScene(QObject* parent) : QGraphicsScene(parent)
 {
@@ -127,6 +52,7 @@ void PlaneScene::mousePressEvent(QGraphicsSceneMouseEvent* event)
 Trainer::Trainer(QWidget* parent) : QMainWindow(parent)
 {
     ui.setupUi(this);
+    std::srand(static_cast<unsigned>(std::time(nullptr)));
 
     scene = new PlaneScene(this);
     ui.xy_plane->setScene(scene);
@@ -137,7 +63,7 @@ Trainer::Trainer(QWidget* parent) : QMainWindow(parent)
     connect(scene, &PlaneScene::pointClicked, this, &Trainer::onPointClicked);
     connect(ui.SaveButton, &QPushButton::clicked, this, &Trainer::save_data);
     connect(ui.LoadButton, &QPushButton::clicked, this, &Trainer::load_data);
-    connect(ui.TrainButton, &QPushButton::clicked, this, &Trainer::train_multiclass);
+    connect(ui.TrainButton, &QPushButton::clicked, this, &Trainer::train_network);
 }
 
 Trainer::~Trainer()
@@ -148,6 +74,10 @@ Trainer::~Trainer()
 
 bool Trainer::ensureInputDim()
 {
+    // Once samples exist, keep the locked inputDim to avoid corrupting buffer layout.
+    if (numSample > 0)
+        return true;
+
     inputDim = ui.Spinbox_InputDim->value();
 
     if (inputDim == 0)
@@ -163,6 +93,25 @@ bool Trainer::ensureInputDim()
     }
 
     return true;
+}
+
+void Trainer::clearData()
+{
+    delete[] sample;
+    delete[] target;
+    sample = nullptr;
+    target = nullptr;
+    numSample = 0;
+    capacity = 0;
+
+    PlaneScene* oldScene = scene;
+    scene = new PlaneScene(this);
+    ui.xy_plane->setScene(scene);
+    delete oldScene;
+    decisionMap = nullptr;
+    connect(scene, &PlaneScene::pointClicked, this, &Trainer::onPointClicked);
+
+    ui.Spinbox_InputDim->setEnabled(true);
 }
 
 void Trainer::onPointClicked(double x, double y)
@@ -190,7 +139,7 @@ void Trainer::onPointClicked(double x, double y)
     QGraphicsEllipseItem* dot = scene->addEllipse(x - 4, -y - 4, 8, 8, QPen(c), QBrush(c));
     dot->setZValue(1);
 
-    statusBar()->showMessage(QString("x = %1   y = %2   sinif: %3   nokta sayisi: %4")
+    statusBar()->showMessage(QString("x = %1   y = %2   class: %3   points: %4")
         .arg(x, 0, 'f', 1)
         .arg(y, 0, 'f', 1)
         .arg(cls + 1)
@@ -225,6 +174,9 @@ void Trainer::addPoint(const double* x, int cls)
 
     target[numSample] = cls;
     numSample++;
+
+    if (numSample == 1)
+        ui.Spinbox_InputDim->setEnabled(false);
 }
 
 void Trainer::save_data()
@@ -242,7 +194,7 @@ void Trainer::save_data()
     if (fileName.isEmpty())
         return;
 
-    std::ofstream file(fileName.toLocal8Bit().constData());
+    std::ofstream file(std::filesystem::path(fileName.toStdWString()));
 
     if (!file.is_open())
     {
@@ -272,14 +224,11 @@ void Trainer::save_data()
 
 void Trainer::load_data()
 {
-    if (!ensureInputDim())
-        return;
-
     QString fileName = QFileDialog::getOpenFileName(this, "Load Data", "Samples.txt", "Text Files (*.txt)");
     if (fileName.isEmpty())
         return;
 
-    std::ifstream file(fileName.toLocal8Bit().constData());
+    std::ifstream file(std::filesystem::path(fileName.toStdWString()));
 
     if (!file.is_open())
     {
@@ -295,31 +244,15 @@ void Trainer::load_data()
         return;
     }
 
-    if (dim != inputDim)
-    {
-        statusBar()->showMessage("File Input Dim does not match");
-        return;
-    }
-
-    if (w <= 0 || h <= 0 || class_count < 2)
+    if (dim < 1 || dim > 8 || w <= 0 || h <= 0 || class_count < 2)
     {
         statusBar()->showMessage("Invalid file format");
         return;
     }
 
-    delete[] sample;
-    delete[] target;
-    sample = nullptr;
-    target = nullptr;
-    numSample = 0;
-    capacity = 0;
-
-    PlaneScene* oldScene = scene;
-    scene = new PlaneScene(this);
-    ui.xy_plane->setScene(scene);
-    delete oldScene;
-    decisionMap = nullptr;
-    connect(scene, &PlaneScene::pointClicked, this, &Trainer::onPointClicked);
+    clearData();
+    inputDim = dim;
+    ui.Spinbox_InputDim->setValue(dim);
 
     double row[8] = {0};
     int label;
@@ -358,207 +291,13 @@ void Trainer::load_data()
 
     file.close();
 
-    statusBar()->showMessage(QString("Loaded %1 points: %2").arg(numSample).arg(fileName));
+    statusBar()->showMessage(QString("Loaded %1 points (dim=%2): %3")
+        .arg(numSample)
+        .arg(inputDim)
+        .arg(fileName));
 }
 
 void Trainer::train_network()
-{
-    if (!ensureInputDim())
-        return;
-
-    const int N = numSample;
-
-    if (N < 2)
-    {
-        statusBar()->showMessage("Add at least two points (one from each class)");
-        return;
-    }
-
-    int class0Count = 0;
-    int class1Count = 0;
-
-    for (int i = 0; i < N; i++)
-    {
-        if (target[i] == 0)
-            class0Count++;
-        else if (target[i] == 1)
-            class1Count++;
-        else
-        {
-            statusBar()->showMessage("Training supports only classes 1 and 2");
-            return;
-        }
-    }
-
-    if (class0Count == 0 || class1Count == 0)
-    {
-        statusBar()->showMessage("Both classes need at least one sample");
-        return;
-    }
-
-    if (decisionMap)
-    {
-        scene->removeItem(decisionMap);
-        delete decisionMap;
-        decisionMap = nullptr;
-    }
-
-    // mean-variance
-    double* mean = new double[inputDim];
-    double* sigma = new double[inputDim];
-
-    for (int d = 0; d < inputDim; d++)
-    {
-        mean[d] = 0.0;
-        sigma[d] = 0.0;
-    }
-
-    for (int i = 0; i < N; i++)
-    {
-        for (int d = 0; d < inputDim; d++)
-            mean[d] += sample[inputDim * i + d];
-    }
-
-    for (int d = 0; d < inputDim; d++)
-        mean[d] /= N;
-
-    for (int i = 0; i < N; i++)
-    {
-        for (int d = 0; d < inputDim; d++)
-        {
-            const double diff = sample[inputDim * i + d] - mean[d];
-            sigma[d] += diff * diff;
-        }
-    }
-
-    for (int d = 0; d < inputDim; d++)
-    {
-        sigma[d] = std::sqrt(sigma[d] / N);
-
-        if (sigma[d] < 1e-8)
-            sigma[d] = 1.0;
-    }
-
-    
-    double* normalized = new double[N * inputDim];
-
-    for (int i = 0; i < N; i++)
-    {
-        for (int d = 0; d < inputDim; d++)
-        {
-            normalized[inputDim * i + d] =
-                (sample[inputDim * i + d] - mean[d]) / sigma[d];
-        }
-    }
-
-    double* w = new double[inputDim];
-    double* b = new double[1];
-
-    for (int d = 0; d < inputDim; d++)
-        w[d] = static_cast<double>(std::rand()) / RAND_MAX - 0.5;
-
-    b[0] = static_cast<double>(std::rand()) / RAND_MAX - 0.5;
-
-    int epoch = 0;
-    double totalerror = 0.0;
-
-    const double LearningRate = ui.Spinbox_LearningRate->value();
-    const double min_error = ui.Spinbox_MinError->value() * N;
-    const int max_epoch = ui.Spinbox_MaxEpoch->value();
-
-    do
-    {
-        totalerror = 0.0;
-
-        for (int step = 0; step < N; step++)
-        {
-            double net = 0.0;
-
-            for (int d = 0; d < inputDim; d++)
-                net += w[d] * normalized[inputDim * step + d];
-
-            net += b[0];
-
-            const double fnet = 2.0 / (1.0 + std::exp(-net)) - 1.0;
-            const double fnet_der = 0.5 * (1.0 - fnet * fnet);
-
-            double d;
-            if (target[step] == 0)
-            {
-                d = 1.0;
-            }
-            else d = -1.0;
-
- 
-            const double err = d - fnet;
-            const double delta = LearningRate * err * fnet_der;
-
-            for (int j = 0; j < inputDim; j++)
-                w[j] += delta * normalized[inputDim * step + j];
-
-            b[0] += delta;
-
-            totalerror += 0.5 * err * err;
-        }
-
-        epoch++;
-
-    } while (totalerror > min_error && epoch < max_epoch);
-
-   
-    QImage image(800, 800, QImage::Format_RGB32);
-
-    for (int row = 0; row < 800; row++)
-    {
-        for (int col = 0; col < 800; col++)
-        {
-           
-            double feature[8] = {0};
-            feature[0] = -400.0 + col + 0.5;
-
-            if (inputDim >= 2)
-                feature[1] = 400.0 - row - 0.5;
-
-            for (int d = 2; d < inputDim; d++)
-                feature[d] = mean[d];
-
-            double net = 0.0;
-
-            for (int d = 0; d < inputDim; d++)
-                net += w[d] * ((feature[d] - mean[d]) / sigma[d]);
-
-            net += b[0];
-
-            const double fnet = 2.0 / (1.0 + std::exp(-net)) - 1.0;
-            const int cls = (fnet > 0.0) ? 0 : 1;
-
-            image.setPixel(col, row, Colors[cls].lighter(160).rgb());
-        }
-    }
-
-    decisionMap = scene->addPixmap(QPixmap::fromImage(image));
-    decisionMap->setPos(-400, -400);
-    decisionMap->setZValue(-1);
-
-    QString weightText;
-    for (int d = 0; d < inputDim; d++)
-        weightText += QString("%1 ").arg(w[d], 0, 'f', 4);
-
-    statusBar()->showMessage(
-        QString("epoch=%1  totalerror=%2  w=(%3)  b=%4")
-            .arg(epoch)
-            .arg(totalerror)
-            .arg(weightText)
-            .arg(b[0], 0, 'f', 4));
-
-    delete[] normalized;
-    delete[] mean;
-    delete[] sigma;
-    delete[] w;
-    delete[] b;
-}
-
-void Trainer::train_multiclass()
 {
     if (!ensureInputDim())
         return;
@@ -573,7 +312,7 @@ void Trainer::train_multiclass()
 
     int labelToIndex[9];
     int indexToLabel[9];
-    const int classCount = buildClassMapping(target, N, labelToIndex, indexToLabel);
+    const int classCount = build_class_mapping(target, N, labelToIndex, indexToLabel);
 
     if (classCount < 0)
     {
@@ -596,133 +335,51 @@ void Trainer::train_multiclass()
 
     double* mean = new double[inputDim];
     double* sigma = new double[inputDim];
-    computeMeanVariance(sample, N, inputDim, mean, sigma);
+    Z_Score_Parameters(sample, N, inputDim, mean, sigma);
 
     double* normalized = new double[N * inputDim];
-    normalizeSamples(sample, N, inputDim, mean, sigma, normalized);
+    normalize_samples(sample, N, inputDim, mean, sigma, normalized);
 
-    // One-vs-rest: one neuron per class.
-    double* W = new double[classCount * inputDim];
-    double* b = new double[classCount];
+    int* mappedTargets = new int[N];
+    for (int i = 0; i < N; i++)
+        mappedTargets[i] = labelToIndex[target[i]];
 
-    for (int i = 0; i < classCount * inputDim; i++)
-        W[i] = static_cast<double>(std::rand()) / RAND_MAX - 0.5;
+    // Professor's architecture: 1 output neuron for 2 classes, K neurons for K > 2 classes.
+    const int neuronCount = (classCount == 2) ? 1 : classCount;
+    double* W = init_array_random(neuronCount * inputDim);
+    double* b = init_array_random(neuronCount);
 
-    for (int k = 0; k < classCount; k++)
-        b[k] = static_cast<double>(std::rand()) / RAND_MAX - 0.5;
-
-    double* net = new double[classCount];
-    double* fnet = new double[classCount];
-    double* fnetDer = new double[classCount];
-    double* d = new double[classCount];
-    double* delta = new double[classCount];
-    double* error = new double[classCount];
+    const double learningRate = ui.Spinbox_LearningRate->value();
+    const double minError = ui.Spinbox_MinError->value() * N * neuronCount;
+    const int maxEpoch = ui.Spinbox_MaxEpoch->value();
 
     int epoch = 0;
     double totalError = 0.0;
+    double* errorHistory = train_fcn(normalized, mappedTargets, N,
+                                     W, b, classCount, inputDim,
+                                     learningRate, minError, maxEpoch,
+                                     &epoch, &totalError);
 
-    const double LearningRate = ui.Spinbox_LearningRate->value();
-    const double minError = ui.Spinbox_MinError->value() * N * classCount;
-    const int maxEpoch = ui.Spinbox_MaxEpoch->value();
-
-    do
-    {
-        for (int k = 0; k < classCount; k++)
-            error[k] = 0.0;
-
-        for (int step = 0; step < N; step++)
-        {
-            // Forward pass for every class neuron.
-            for (int k = 0; k < classCount; k++)
-            {
-                net[k] = 0.0;
-
-                for (int j = 0; j < inputDim; j++)
-                {
-                    net[k] += W[k * inputDim + j]
-                            * normalized[step * inputDim + j];
-                }
-
-                net[k] += b[k];
-
-                fnet[k] = 2.0 / (1.0 + std::exp(-net[k])) - 1.0;
-                fnetDer[k] = 0.5 * (1.0 - fnet[k] * fnet[k]);
-            }
-
-            // One-vs-rest target: correct class +1, others -1.
-            const int desired = labelToIndex[target[step]];
-
-            for (int k = 0; k < classCount; k++)
-                d[k] = (k == desired) ? 1.0 : -1.0;
-
-            // Update each class neuron independently.
-            for (int k = 0; k < classCount; k++)
-            {
-                delta[k] = (d[k] - fnet[k]) * fnetDer[k];
-
-                for (int j = 0; j < inputDim; j++)
-                {
-                    W[k * inputDim + j] +=
-                        LearningRate * delta[k]
-                        * normalized[step * inputDim + j];
-                }
-
-                b[k] += LearningRate * delta[k];
-
-                error[k] += 0.5 * (d[k] - fnet[k])
-                                 * (d[k] - fnet[k]);
-            }
-        }
-
-        totalError = 0.0;
-
-        for (int k = 0; k < classCount; k++)
-            totalError += error[k];
-
-        epoch++;
-
-    } while (totalError > minError && epoch < maxEpoch);
+    QRgb lightColors[9];
+    for (int i = 0; i < 9; i++)
+        lightColors[i] = Colors[i].lighter(160).rgb();
 
     QImage image(800, 800, QImage::Format_RGB32);
+    double normX[8] = {0};
 
     for (int row = 0; row < 800; row++)
     {
+        QRgb* line = reinterpret_cast<QRgb*>(image.scanLine(row));
+
+        if (inputDim >= 2)
+            normX[1] = (400.0 - row - 0.5 - mean[1]) / sigma[1];
+
         for (int col = 0; col < 800; col++)
         {
-            double feature[8] = {0};
-            feature[0] = -400.0 + col + 0.5;
-
-            if (inputDim >= 2)
-                feature[1] = 400.0 - row - 0.5;
-
-            for (int j = 2; j < inputDim; j++)
-                feature[j] = mean[j];
-
-            int bestClass = 0;
-            double bestNet = -1e300;
-
-            for (int k = 0; k < classCount; k++)
-            {
-                double netK = 0.0;
-
-                for (int j = 0; j < inputDim; j++)
-                {
-                    netK += W[k * inputDim + j]
-                          * ((feature[j] - mean[j]) / sigma[j]);
-                }
-
-                netK += b[k];
-
-                if (netK > bestNet)
-                {
-                    bestNet = netK;
-                    bestClass = k;
-                }
-            }
-
-            const int originalLabel = indexToLabel[bestClass];
-            image.setPixel(col, row,
-                Colors[originalLabel].lighter(160).rgb());
+            normX[0] = (-400.0 + col + 0.5 - mean[0]) / sigma[0];
+            // Dimensions >= 2 are fixed at mean[d], so their normalized value is 0.0.
+            const int pred = Test_Forward(normX, W, b, classCount, inputDim);
+            line[col] = lightColors[indexToLabel[pred]];
         }
     }
 
@@ -730,21 +387,33 @@ void Trainer::train_multiclass()
     decisionMap->setPos(-400, -400);
     decisionMap->setZValue(-1);
 
-    statusBar()->showMessage(
-        QString("epoch=%1  totalerror=%2  classes=%3")
-            .arg(epoch)
-            .arg(totalError)
-            .arg(classCount));
+    if (classCount == 2)
+    {
+        QString weightText;
+        for (int d = 0; d < inputDim; d++)
+            weightText += QString("%1 ").arg(W[d], 0, 'f', 4);
 
-    delete[] mean;
-    delete[] sigma;
-    delete[] normalized;
+        statusBar()->showMessage(
+            QString("epoch=%1  totalerror=%2  w=(%3)  b=%4")
+                .arg(epoch)
+                .arg(totalError)
+                .arg(weightText.trimmed())
+                .arg(b[0], 0, 'f', 4));
+    }
+    else
+    {
+        statusBar()->showMessage(
+            QString("epoch=%1  totalerror=%2  classes=%3")
+                .arg(epoch)
+                .arg(totalError)
+                .arg(classCount));
+    }
+
+    delete[] errorHistory;
     delete[] W;
     delete[] b;
-    delete[] net;
-    delete[] fnet;
-    delete[] fnetDer;
-    delete[] d;
-    delete[] delta;
-    delete[] error;
+    delete[] mappedTargets;
+    delete[] normalized;
+    delete[] mean;
+    delete[] sigma;
 }
