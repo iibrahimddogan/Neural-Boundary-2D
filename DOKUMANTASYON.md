@@ -10,7 +10,7 @@ Uygulama, 2B düzlemde (`[-400, 400]`) hem **Sınıflandırma (Classification)**
 
 | # | Senaryo | Arayüz Ayarı | Ağ Mimarisi ve Davranış |
 |---|---|---|---|
-| **1** | **Tek katmanlı regresyon (lineer çizgi)** | `Mode: Regression`, `Hidden Layers: 0` | `1 -> 1` lineer çıkışlı nöron; noktalar arasından tam düz doğru ($y = mx + c$) çizer ve denklemini özet panelinde gösterir. |
+| **1** | **Tek katmanlı regresyon (lineer çizgi)** | `Mode: Regression`, `Hidden Layers: 0` | `1 -> 1` lineer çıkışlı nöron; noktalar arasından tam düz doğru (`y = mx + c`) çizer ve denklemini özet panelinde gösterir. |
 | **2** | **Çok katmanlı regresyon (parabol / eğri)** | `Mode: Regression`, `Hidden Layers: 1+` (örn. `10` veya `12 8`) | Ara katmanlarda bipolar sigmoid, çıkışta lineer aktivasyon; parabol ve polinom/dalga eğrilerini noktaların üzerinden geçirir. |
 | **3** | **Tek katmanlı nöral ağ (sınıflandırma)** | `Mode: Classification`, `Hidden Layers: 0` | 2 sınıfta tek nöron (`2 -> 1`, tek doğrusal sınır), 3+ sınıfta one-vs-rest (`2 -> K`, doğrusal karar bölgeleri). |
 | **4** | **Çok katmanlı nöral ağ (sınıflandırma)** | `Mode: Classification`, `Hidden Layers: 1+` (örn. `8` veya `12 8`) | XOR, iç içe halkalar gibi doğrusal olmayan veri kümelerini ayırır. |
@@ -69,10 +69,14 @@ struct Network
 
 ### Dahili Aktivasyon Fonksiyonları (`Process.cpp`)
 - **`bipolar_sigmoid(double net)`**:
-  $$f(\text{net}) = \frac{2}{1 + e^{-\text{net}}} - 1$$
+  ```text
+  f(net) = 2 / (1 + e^(-net)) - 1
+  ```
   Taşma (`overflow`) oluşmaması için `net > 500` durumunda `+1.0`, `net < -500` durumunda `-1.0` döndürür.
 - **`bipolar_sigmoid_der(double fnet)`**:
-  $$f'(\text{net}) = 0.5 \cdot (1 - f(\text{net})^2)$$
+  ```text
+  f'(net) = 0.5 * (1 - f(net)^2)
+  ```
 - **`forward_to_last_net(const double* x, const Network& net, double* outNet)`**:
   Verilen normalize giriş vektörünü tüm gizli katmanlardan `bipolar_sigmoid` ile geçirip çıkış katmanının aktivasyon öncesi `net` değerlerini `outNet` dizisine yazar. 512 nörona kadar yığın (stack) tamponu kullandığı için `800×800` karar haritası çiziminde piksel başına heap bellek ayırmaz.
 
@@ -82,13 +86,13 @@ struct Network
 ```cpp
 void Z_Score_Parameters(const double* data, int numSample, int inputDim, double* mean, double* sigma);
 ```
-- **Amacı:** Düzlem koordinatları `[-400, 400]` aralığında büyük sayılardır; doğrudan ağa verilirse `bipolar_sigmoid` hızla doyuma gider ($f' \approx 0$). Bu fonksiyon her boyut için Z-score ortalama ve standart sapmasını hesaplar (hem sınıflandırma/regresyon $x$ girişleri hem regresyon $y$ hedefleri için kullanılır).
+- **Amacı:** Düzlem koordinatları `[-400, 400]` aralığında büyük sayılardır; doğrudan ağa verilirse `bipolar_sigmoid` hızla doyuma gider (`f' ≈ 0`). Bu fonksiyon her boyut için Z-score ortalama ve standart sapmasını hesaplar (hem sınıflandırma/regresyon `x` girişleri hem regresyon `y` hedefleri için kullanılır).
 - **Parametreler:**
   - `data`: Ham verilerin tek boyutlu dizisi (`i`. örneğin `d`. boyutu `data[i * inputDim + d]`).
-  - `numSample`: Toplam örnek sayısı ($N$).
+  - `numSample`: Toplam örnek sayısı (`N`).
   - `inputDim`: Özellik sayısı (sınıflandırmada `1..8`, regresyonda `1`).
-  - `mean`: Çıktı dizisi (`inputDim` boyutlu). $\mu_d = \frac{1}{N}\sum_{i=0}^{N-1} x_{i,d}$.
-  - `sigma`: Çıktı dizisi (`inputDim` boyutlu). $\sigma_d = \sqrt{\frac{1}{N}\sum_{i=0}^{N-1}(x_{i,d} - \mu_d)^2}$. Tüm değerler aynıysa ($\sigma_d < 10^{-8}$) sıfıra bölünmeyi önlemek için `1.0` yapılır.
+  - `mean`: Çıktı dizisi (`inputDim` boyutlu). Ortalama: `μ_d = (1 / N) * Σ x_{i,d}`.
+  - `sigma`: Çıktı dizisi (`inputDim` boyutlu). Standart sapma: `σ_d = sqrt((1 / N) * Σ (x_{i,d} - μ_d)^2)`. Tüm değerler aynıysa (`σ_d < 1e-8`) sıfıra bölünmeyi önlemek için `1.0` yapılır.
 - **Dönüş değeri:** `void` (sonuçları `mean` ve `sigma` dizilerine yazar).
 
 ---
@@ -99,7 +103,9 @@ void normalize_samples(const double* data, int numSample, int inputDim, const do
 ```
 - **Amacı:** `Z_Score_Parameters` ile bulunan istatistikleri kullanarak verileri ortalaması `0`, standart sapması `1` olacak şekilde ayrı bir `normalized` dizisine dönüştürür.
 - **Formül:**
-  $$\hat{x}_{i,d} = \frac{x_{i,d} - \mu_d}{\sigma_d}$$
+  ```text
+  x_norm[i, d] = (x[i, d] - mean[d]) / sigma[d]
+  ```
 - **Neden ayrı dizi?** Orijinal ham noktaları düzlemde çizmek ve dosyaya kaydetmek için bozmamamız gerekir; eğitim yalnızca `normalized` kopyası üzerinden yürütülür.
 
 ---
@@ -150,7 +156,7 @@ void init_network_random(Network& net);
 - **Amacı:** Ağırlık (`W`) ve bias (`b`) değerlerini rastgele başlatarak nöronlar arası simetriyi kırar.
 - **Ölçekleme:**
   - Tek katmanlı ağda (`numLayers == 1`): klasik `[-0.5, 0.5]`.
-  - Çok katmanlı ağda (`numLayers > 1`): bipolar sigmoidin orijindeki eğimi `0.5` olduğundan, her katmanın giriş sayısına göre $\pm\sqrt{3 / n_{\text{in}}}$ (`0.5` ile `1.5` arasında sınırlandırılmış) aralığında rastgele değer atanır.
+  - Çok katmanlı ağda (`numLayers > 1`): bipolar sigmoidin orijindeki eğimi `0.5` olduğundan, her katmanın giriş sayısına göre `±sqrt(3 / n_in)` (`0.5` ile `1.5` arasında sınırlandırılmış) aralığında rastgele değer atanır.
 
 ---
 
@@ -171,19 +177,22 @@ TaskType taskType, int classCount, double learningRate, double momentum, double 
 - **Parametreler:**
   - `samples`: Z-score normalize edilmiş girişler (`numSample * inputDim`).
   - `classTargets`: Sınıflandırmada `0..classCount-1` hedefler (regresyonda `nullptr`).
-  - `regressionTargets`: Regresyonda Z-score normalize $y$ hedefleri (sınıflandırmada `nullptr`).
+  - `regressionTargets`: Regresyonda Z-score normalize `y` hedefleri (sınıflandırmada `nullptr`).
   - `numSample`: Örnek sayısı.
   - `net`: Eğitilecek ağ (`W` ve `b` yerinde güncellenir).
   - `taskType`: `TaskType::Classification` veya `TaskType::Regression`.
   - `classCount`: Sınıflandırmadaki aktif sınıf sayısı (`2` ise tek nöron `+1/-1`, `>= 3` ise `classCount` nöron one-vs-rest).
-  - `learningRate` ($\eta$), `momentum` ($\alpha$), `minError`, `maxEpoch`: Eğitim hiperparametreleri.
+  - `learningRate` (`η`), `momentum` (`α`), `minError`, `maxEpoch`: Eğitim hiperparametreleri.
   - `outEpoch`, `outTotalError`: Eğitimin bittiği epoch ve son toplam hatayı döndüren çıktı pointer'ları.
 - **Her adımdaki 4 aşama:**
-  1. **İleri Yayılım (Forward Pass):** Gizli katmanlarda `bipolar_sigmoid`, çıkış katmanında sınıflandırma için `bipolar_sigmoid`, regresyon için lineer aktivasyon ($O = \text{net}$) uygulanır.
-  2. **Çıkış Hatası ve Deltası:** $E = \frac{1}{2}\sum_k (d_k - O_k)^2$. Çıkış deltası sınıflandırmada $\delta_k = (d_k - O_k) f'(O_k)$, regresyonda lineer türev $f' = 1$ olduğu için $\delta_k = (d_k - O_k)$ olarak hesaplanır.
-  3. **Geri Yayılım (Backpropagation):** `numLayers >= 2` ise son gizli katmandan geriye doğru $\delta_j^{(l)} = f'(a_j^{(l)}) \sum_k \delta_k^{(l+1)} W_{kj}^{(l+1)}$ hesaplanır (`numLayers == 1` iken otomatik atlanır).
+  1. **İleri Yayılım (Forward Pass):** Gizli katmanlarda `bipolar_sigmoid`, çıkış katmanında sınıflandırma için `bipolar_sigmoid`, regresyon için lineer aktivasyon (`O = net`) uygulanır.
+  2. **Çıkış Hatası ve Deltası:** `E = 0.5 * Σ (d_k - O_k)^2`. Çıkış deltası sınıflandırmada `δ_k = (d_k - O_k) * f'(O_k)`, regresyonda lineer türev `f' = 1` olduğu için `δ_k = (d_k - O_k)` olarak hesaplanır.
+  3. **Geri Yayılım (Backpropagation):** `numLayers >= 2` ise son gizli katmandan geriye doğru `δ_j^(l) = f'(a_j^(l)) * Σ (δ_k^(l+1) * W_kj^(l+1))` hesaplanır (`numLayers == 1` iken otomatik atlanır).
   4. **Momentumlu Güncelleme:** Tüm katmanlarda önceki adım tamponları (`prev_dW`, `prev_db`) kullanılarak:
-     $$\Delta W(t) = \eta \delta a_{\text{prev}} + \alpha \Delta W(t-1), \qquad \Delta b(t) = \eta \delta + \alpha \Delta b(t-1)$$
+     ```text
+     ΔW(t) = η * δ * a_prev + α * ΔW(t - 1)
+     Δb(t) = η * δ          + α * Δb(t - 1)
+     ```
      uygulanır.
 - **Dönüş değeri:** Her epoch'taki toplam hatayı tutan `errorHistory` dizisi (`double*`).
 
@@ -202,7 +211,7 @@ int Test_Forward(const double* x, const Network& net, int classCount);
 ```cpp
 double Test_Forward_Regression(const double* x, const Network& net);
 ```
-- **Amacı:** Regresyon modunda normalize bir `x` değeri için ağın lineer çıkış tahminini ($\hat{y}_{\text{norm}}$) döndürür. `Trainer.cpp` içinde `predY = normPred * ySigma + yMean` formülüyle gerçek düzlem koordinatına geri çevrilir.
+- **Amacı:** Regresyon modunda normalize bir `x` değeri için ağın lineer çıkış tahminini (`y_norm`) döndürür. `Trainer.cpp` içinde `predY = normPred * ySigma + yMean` formülüyle gerçek düzlem koordinatına geri çevrilir.
 
 ---
 
