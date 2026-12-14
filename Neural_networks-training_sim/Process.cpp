@@ -170,7 +170,7 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
 
     double* errorHistory = new double[maxEpoch];
     double* outputs = new double[net.totalBiases]();
-    double* gradients = new double[net.totalBiases]();
+    double* delta = new double[net.totalBiases]();
     double* prev_dW = new double[net.totalWeights]();
     double* prev_db = new double[net.totalBiases]();
 
@@ -210,7 +210,7 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                 }
             }
 
-            // 2. Output layer error and gradient: delta_k = (d_k - o_k) * f'(net_k)
+            // 2. Output layer error and delta: delta_k = (d_k - o_k) * f'(net_k)
             const int last = numLayers - 1;
             const int lastBase = net.bOffset[last];
 
@@ -224,7 +224,7 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
 
                 const double out = outputs[lastBase + k];
                 const double err = target - out;
-                gradients[lastBase + k] = err * bipolar_sigmoid_der(out);
+                delta[lastBase + k] = err * bipolar_sigmoid_der(out);
                 totalError += 0.5 * err * err;
             }
 
@@ -241,14 +241,14 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                 {
                     double weightedSum = 0.0;
                     for (int k = 0; k < nextSize; k++)
-                        weightedSum += gradients[nextBase + k] * net.W[nextWBase + k * curSize + j];
+                        weightedSum += delta[nextBase + k] * net.W[nextWBase + k * curSize + j];
 
-                    gradients[curBase + j] = weightedSum * bipolar_sigmoid_der(outputs[curBase + j]);
+                    delta[curBase + j] = weightedSum * bipolar_sigmoid_der(outputs[curBase + j]);
                 }
             }
 
             // 4. Weight and bias updates with momentum:
-            //    dW(t) = learningRate * gradient * x + momentum * dW(t-1)
+            //    dW(t) = learningRate * delta * x + momentum * dW(t-1)
             for (int l = 0; l < numLayers; l++)
             {
                 const int inSize = net.layerSizes[l];
@@ -259,7 +259,7 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
 
                 for (int k = 0; k < outSize; k++)
                 {
-                    const double lrGrad = learningRate * gradients[bBase + k];
+                    const double lrDelta = learningRate * delta[bBase + k];
 
                     for (int j = 0; j < inSize; j++)
                     {
@@ -270,13 +270,13 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                         } else {
                             xj = outputs[prevBase + j];
                         }
-                        const double dW = lrGrad * xj + momentum * prev_dW[wIdx];
+                        const double dW = lrDelta * xj + momentum * prev_dW[wIdx];
                         net.W[wIdx] += dW;
                         prev_dW[wIdx] = dW;
                     }
 
                     const int bIdx = bBase + k;
-                    const double db = lrGrad + momentum * prev_db[bIdx];
+                    const double db = lrDelta + momentum * prev_db[bIdx];
                     net.b[bIdx] += db;
                     prev_db[bIdx] = db;
                 }
@@ -292,7 +292,7 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
     } while (totalError > minError && epoch < maxEpoch);
 
     delete[] outputs;
-    delete[] gradients;
+    delete[] delta;
     delete[] prev_dW;
     delete[] prev_db;
 
@@ -319,7 +319,7 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
 
     double* errorHistory = new double[maxEpoch];
     double* outputs = new double[net.totalBiases]();
-    double* gradients = new double[net.totalBiases]();
+    double* delta = new double[net.totalBiases]();
     double* prev_dW = new double[net.totalWeights]();
     double* prev_db = new double[net.totalBiases]();
 
@@ -362,11 +362,11 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                 }
             }
 
-            // 2. Output layer error and gradient (lineer cikista f'(net) = 1.0)
+            // 2. Output layer error and delta (lineer cikista f'(net) = 1.0)
             const int last = numLayers - 1;
             const int lastBase = net.bOffset[last];
             const double err = targets[step] - outputs[lastBase];
-            gradients[lastBase] = err;
+            delta[lastBase] = err;
             totalError += 0.5 * err * err;
 
             // 3. Backpropagation for hidden layers (tek katmanli lineer regresyonda atlanir)
@@ -382,9 +382,9 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                 {
                     double weightedSum = 0.0;
                     for (int k = 0; k < nextSize; k++)
-                        weightedSum += gradients[nextBase + k] * net.W[nextWBase + k * curSize + j];
+                        weightedSum += delta[nextBase + k] * net.W[nextWBase + k * curSize + j];
 
-                    gradients[curBase + j] = weightedSum * bipolar_sigmoid_der(outputs[curBase + j]);
+                    delta[curBase + j] = weightedSum * bipolar_sigmoid_der(outputs[curBase + j]);
                 }
             }
 
@@ -399,7 +399,7 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
 
                 for (int k = 0; k < outSize; k++)
                 {
-                    const double lrGrad = learningRate * gradients[bBase + k];
+                    const double lrDelta = learningRate * delta[bBase + k];
 
                     for (int j = 0; j < inSize; j++)
                     {
@@ -410,13 +410,13 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                         } else {
                             xj = outputs[prevBase + j];
                         }
-                        const double dW = lrGrad * xj + momentum * prev_dW[wIdx];
+                        const double dW = lrDelta * xj + momentum * prev_dW[wIdx];
                         net.W[wIdx] += dW;
                         prev_dW[wIdx] = dW;
                     }
 
                     const int bIdx = bBase + k;
-                    const double db = lrGrad + momentum * prev_db[bIdx];
+                    const double db = lrDelta + momentum * prev_db[bIdx];
                     net.b[bIdx] += db;
                     prev_db[bIdx] = db;
                 }
@@ -432,7 +432,7 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
     } while (totalError > minError && epoch < maxEpoch);
 
     delete[] outputs;
-    delete[] gradients;
+    delete[] delta;
     delete[] prev_dW;
     delete[] prev_db;
 

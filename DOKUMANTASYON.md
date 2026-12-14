@@ -56,11 +56,11 @@ struct Network
   ```cpp
   W[wOffset[l] + k * inSize + j]
   ```
-- `l`. katmandaki `k`. nöronun biası, çıkışı ve gradyanı:
+- `l`. katmandaki `k`. nöronun biası, çıkışı ve deltası:
   ```cpp
   b[bOffset[l] + k]
   outputs[bOffset[l] + k]
-  gradients[bOffset[l] + k]
+  delta[bOffset[l] + k]
   ```
 
 ---
@@ -171,12 +171,12 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
   - `outEpoch`, `outTotalError`: Eğitimin bittiği epoch ve son toplam hatayı döndüren çıktı pointer'ları.
 - **Her adımdaki 4 aşama:**
   1. **İleri Yayılım (Forward Pass):** Tüm katmanlarda `bipolar_sigmoid(netSum)` uygulanır (`l == 0` için `samples[step * inputDim + j]`, sonraki katmanlarda `outputs[prevBase + j]`).
-  2. **Çıkış Hatası ve Gradyanı:** `E = 0.5 * Σ (d_k - o_k)^2`, `gradients[lastBase + k] = (d_k - o_k) * bipolar_sigmoid_der(o_k)`.
-  3. **Geri Yayılım (Backpropagation):** `numLayers >= 2` ise son gizli katmandan geriye doğru ağırlıklı gradyan toplamı çarpı `bipolar_sigmoid_der` hesaplanır (`numLayers == 1` iken otomatik atlanır).
+  2. **Çıkış Hatası ve Deltası:** `E = 0.5 * Σ (d_k - o_k)^2`, `delta[lastBase + k] = (d_k - o_k) * bipolar_sigmoid_der(o_k)`.
+  3. **Geri Yayılım (Backpropagation):** `numLayers >= 2` ise son gizli katmandan geriye doğru ağırlıklı delta toplamı çarpı `bipolar_sigmoid_der` hesaplanır (`numLayers == 1` iken otomatik atlanır).
   4. **Momentumlu Güncelleme:** Tüm katmanlarda önceki adım tamponları (`prev_dW`, `prev_db`) kullanılarak:
      ```text
-     ΔW(t) = η * gradient * x + α * ΔW(t - 1)
-     Δb(t) = η * gradient     + α * Δb(t - 1)
+     ΔW(t) = η * delta * x + α * ΔW(t - 1)
+     Δb(t) = η * delta     + α * Δb(t - 1)
      ```
      uygulanır.
 - **Dönüş değeri:** Her epoch'taki toplam hatayı tutan `errorHistory` dizisi (`double*`).
@@ -195,7 +195,7 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
   - `numSample`, `net`, `learningRate`, `momentum`, `minError`, `maxEpoch`, `outEpoch`, `outTotalError`: Eğitim parametreleri ve çıktıları.
 - **`train_fcn`'den farkı:**
   - Gizli katmanlarda `bipolar_sigmoid`, çıkış katmanında (`l == numLayers - 1`) **lineer aktivasyon** (`outputs = netSum`) kullanılır.
-  - Lineer çıkışın türevi `1.0` olduğu için çıkış gradyanı doğrudan `err = targets[step] - outputs[lastBase]` olur.
+  - Lineer çıkışın türevi `1.0` olduğu için çıkış deltası doğrudan `err = targets[step] - outputs[lastBase]` olur.
   - Tek katmanlı (`numLayers == 1`) olduğunda geri yayılım döngüsü atlanır ve doğrudan lineer doğru öğrenilir; çok katmanlı (`numLayers >= 2`) olduğunda gizli katmanlara geri yayılım yapılarak parabol/eğri öğrenilir.
 - **Dönüş değeri:** Her epoch'taki toplam hatayı tutan `errorHistory` dizisi (`double*`).
 
