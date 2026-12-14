@@ -19,6 +19,8 @@ qt_add_executable(NeuralBoundary2D
     Neural_networks-training_sim/Trainer.cpp
     Neural_networks-training_sim/Trainer.ui
     Neural_networks-training_sim/Trainer.qrc
+    Neural_networks-training_sim/ErrorGraphWidget.h
+    Neural_networks-training_sim/ErrorGraphWidget.cpp
     Neural_networks-training_sim/Process.h
     Neural_networks-training_sim/Process.cpp
 )

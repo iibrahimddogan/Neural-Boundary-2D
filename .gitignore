@@ -10,3 +10,5 @@ Collect_Data/
 *.o
 *.pdb
 *.log
+build-linux/
+/compile_commands.json
