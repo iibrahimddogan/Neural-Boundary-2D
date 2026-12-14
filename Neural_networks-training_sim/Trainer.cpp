@@ -167,14 +167,7 @@ void Trainer::onModeChanged(int index)
         ui.Spinbox_InputDim->setEnabled(false);
         ui.Spinbox_Class->setEnabled(false);
 
-        // Suggest 1 hidden layer if currently on single layer, so non-linear curves work immediately
-        if (ui.Spinbox_HiddenLayers->value() == 0)
-        {
-            ui.Spinbox_HiddenLayers->setValue(1);
-            ui.LineEdit_HiddenNeurons->setText("10");
-        }
-
-        statusBar()->showMessage("Regression mode: click points (x, y) to fit a curve");
+        statusBar()->showMessage("Regression mode: Hidden Layers = 0 draws a linear line, 1+ fits a parabola/curve");
     }
     else
     {
@@ -632,8 +625,8 @@ void Trainer::train_network()
 
     int* mappedTargets = nullptr;
     double* normRegTargets = nullptr;
-    double yMid = 0.0;
-    double yScale = 1.0;
+    double yMean = 0.0;
+    double ySigma = 1.0;
 
     if (currentMode == TaskType::Classification)
     {
@@ -643,9 +636,9 @@ void Trainer::train_network()
     }
     else
     {
-        regression_target_parameters(regTarget, N, &yMid, &yScale);
+        Z_Score_Parameters(regTarget, N, 1, &yMean, &ySigma);
         normRegTargets = new double[N];
-        normalize_regression_targets(regTarget, N, yMid, yScale, normRegTargets);
+        normalize_samples(regTarget, N, 1, &yMean, &ySigma, normRegTargets);
     }
 
     Network net = create_network(inputDim, hiddenSizes.empty() ? nullptr : hiddenSizes.data(), numHidden, outputDim);
@@ -747,9 +740,21 @@ void Trainer::train_network()
                 .arg(totalError, 0, 'f', 6)
                 .arg(acc, 0, 'f', 1));
     }
+    else if (!std::isfinite(totalError))
+    {
+        errorGraph->clear();
+        ui.label_Summary->setText(
+            QString("Mode: Regression (y = f(x))\n"
+                    "Architecture: %1\n"
+                    "Training diverged at epoch %2.\n"
+                    "Try a smaller Learning Rate or Momentum.")
+                .arg(archStr)
+                .arg(epoch));
+        statusBar()->showMessage("Training diverged — lower Learning Rate or Momentum");
+    }
     else
     {
-        // Draw smooth fitted regression curve across the entire x-axis [-400, 400]
+        // Draw smooth fitted regression line/curve across the entire x-axis [-400, 400]
         QPainterPath path;
         bool started = false;
 
@@ -758,7 +763,7 @@ void Trainer::train_network()
             const double x = -400.0 + col + 0.5;
             const double nx = (x - mean[0]) / sigma[0];
             const double normPred = Test_Forward_Regression(&nx, net);
-            const double predY = denormalize_regression_value(normPred, yMid, yScale);
+            const double predY = normPred * ySigma + yMean;
 
             if (!std::isfinite(predY))
                 continue;
@@ -786,13 +791,13 @@ void Trainer::train_network()
         for (int i = 0; i < N; i++)
         {
             const double normPred = Test_Forward_Regression(normalized + i, net);
-            const double predY = denormalize_regression_value(normPred, yMid, yScale);
+            const double predY = normPred * ySigma + yMean;
             const double diff = predY - regTarget[i];
             sqErrSum += diff * diff;
         }
         const double rmse = std::sqrt(sqErrSum / N);
 
-        const QString summary = QString(
+        QString summary = QString(
             "Mode: Regression (y = f(x))\n"
             "Type: %1\n"
             "Architecture: %2\n"
@@ -809,6 +814,16 @@ void Trainer::train_network()
             .arg(totalError, 0, 'f', 6)
             .arg(totalError / N, 0, 'f', 6)
             .arg(rmse, 0, 'f', 2);
+
+        if (numHidden == 0)
+        {
+            const double slope = net.W[0] * (ySigma / sigma[0]);
+            const double intercept = yMean + ySigma * net.b[0] - slope * mean[0];
+            summary += QString("\nLine: y = %1x %2 %3")
+                .arg(slope, 0, 'f', 4)
+                .arg(intercept >= 0.0 ? "+" : "-")
+                .arg(std::abs(intercept), 0, 'f', 2);
+        }
 
         ui.label_Summary->setText(summary);
         statusBar()->showMessage(

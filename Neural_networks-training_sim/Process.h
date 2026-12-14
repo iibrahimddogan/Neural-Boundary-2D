@@ -22,12 +22,6 @@ void Z_Score_Parameters(const double* data, int numSample, int inputDim, double*
 
 void normalize_samples(const double* data, int numSample, int inputDim, const double* mean, const double* sigma, double* normalized);
 
-void regression_target_parameters(const double* targets, int numSample, double* outMid, double* outScale);
-
-void normalize_regression_targets(const double* targets, int numSample, double mid, double scale, double* normalized);
-
-double denormalize_regression_value(double normVal, double mid, double scale);
-
 double* init_array_random(int len);
 
 int build_class_mapping(const int* targets, int numSample, int* labelToIndex, int* indexToLabel);

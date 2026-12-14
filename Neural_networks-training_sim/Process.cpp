@@ -67,43 +67,6 @@ void normalize_samples(const double* data, int numSample, int inputDim, const do
                 (data[i * inputDim + d] - mean[d]) / sigma[d];
 }
 
-void regression_target_parameters(const double* targets, int numSample, double* outMid, double* outScale)
-{
-    if (numSample <= 0)
-    {
-        if (outMid) *outMid = 0.0;
-        if (outScale) *outScale = 1.0;
-        return;
-    }
-
-    double minVal = targets[0];
-    double maxVal = targets[0];
-    for (int i = 1; i < numSample; i++)
-    {
-        if (targets[i] < minVal) minVal = targets[i];
-        if (targets[i] > maxVal) maxVal = targets[i];
-    }
-
-    const double mid = 0.5 * (minVal + maxVal);
-    const double halfRange = 0.5 * (maxVal - minVal);
-    // Map [minVal, maxVal] into [-0.8, 0.8] so bipolar sigmoid (-1, 1) does not saturate at peaks.
-    const double scale = (halfRange > 1e-8) ? (halfRange / 0.8) : 1.0;
-
-    if (outMid) *outMid = mid;
-    if (outScale) *outScale = scale;
-}
-
-void normalize_regression_targets(const double* targets, int numSample, double mid, double scale, double* normalized)
-{
-    for (int i = 0; i < numSample; i++)
-        normalized[i] = (targets[i] - mid) / scale;
-}
-
-double denormalize_regression_value(double normVal, double mid, double scale)
-{
-    return normVal * scale + mid;
-}
-
 double* init_array_random(int len)
 {
     if (len <= 0)
@@ -291,6 +254,8 @@ TaskType taskType, int classCount, double learningRate, double momentum, double 
                 const double* bl = net.b + net.bOffset[l];
                 double* curAct = act + net.bOffset[l];
 
+                const bool isLinearOutput = (taskType == TaskType::Regression && l == L - 1);
+
                 for (int k = 0; k < outSize; k++)
                 {
                     double sum = bl[k];
@@ -298,7 +263,7 @@ TaskType taskType, int classCount, double learningRate, double momentum, double 
                     for (int j = 0; j < inSize; j++)
                         sum += Wl[rowOffset + j] * prevAct[j];
 
-                    curAct[k] = bipolar_sigmoid(sum);
+                    curAct[k] = isLinearOutput ? sum : bipolar_sigmoid(sum);
                 }
             }
 
@@ -324,7 +289,8 @@ TaskType taskType, int classCount, double learningRate, double momentum, double 
                 }
 
                 const double err = d - outAct[k];
-                outDelta[k] = err * bipolar_sigmoid_der(outAct[k]);
+                const double fDer = (taskType == TaskType::Regression) ? 1.0 : bipolar_sigmoid_der(outAct[k]);
+                outDelta[k] = err * fDer;
                 totalError += 0.5 * err * err;
             }
 
@@ -382,6 +348,9 @@ TaskType taskType, int classCount, double learningRate, double momentum, double 
 
         errorHistory[epoch] = totalError;
         epoch++;
+
+        if (!std::isfinite(totalError))
+            break;
 
     } while (totalError > minError && epoch < maxEpoch);
 
@@ -509,5 +478,5 @@ double Test_Forward_Regression(const double* x, const Network& net)
 
     double outNet = 0.0;
     forward_to_last_net(x, net, &outNet);
-    return bipolar_sigmoid(outNet);
+    return outNet;
 }
