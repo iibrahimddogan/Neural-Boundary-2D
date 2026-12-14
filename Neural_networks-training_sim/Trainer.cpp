@@ -75,7 +75,7 @@ Trainer::Trainer(QWidget* parent) : QMainWindow(parent)
     ui.xy_plane->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
     errorGraph = new ErrorGraphWidget(this);
-    ui.leftLayout->addWidget(errorGraph);
+    ui.rightLayout->addWidget(errorGraph, 1);
 
     // Allow digits and spaces only (no commas) for hidden neuron entry
     auto* neuronValidator = new QRegularExpressionValidator(QRegularExpression("^[0-9 ]*$"), this);

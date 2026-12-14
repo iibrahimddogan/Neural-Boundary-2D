@@ -6,7 +6,7 @@ Bu belge, **NeuralBoundary2D** projesindeki veri yapılarını, tekli pointer in
 
 ## 1. Proje Kapsamı ve 4 Temel Senaryo
 
-Uygulama, 2B düzlemde (`[-400, 400]`) hem **Sınıflandırma (Classification)** hem **Regresyon (Regression)** görevlerini, **tek katmanlı** (`Hidden Layers = 0`) ve **çok katmanlı (MLP)** (`Hidden Layers >= 1`) ağlarla ve **momentum** desteğiyle eğitir; sol altta epoch bazlı toplam hata düşüşünü çizer.
+Uygulama, 2B düzlemde (`[-400, 400]`) hem **Sınıflandırma (Classification)** hem **Regresyon (Regression)** görevlerini, **tek katmanlı** (`Hidden Layers = 0`) ve **çok katmanlı (MLP)** (`Hidden Layers >= 1`) ağlarla ve **momentum** desteğiyle eğitir; sağ altta epoch bazlı toplam hata düşüşünü çizer.
 
 | # | Senaryo | Arayüz Ayarı | Ağ Mimarisi ve Davranış |
 |---|---|---|---|
@@ -223,7 +223,7 @@ double Test_Forward_Regression(const double* x, const Network& net);
 ### `ErrorGraphWidget` (`ErrorGraphWidget.h` / `ErrorGraphWidget.cpp`)
 - **`setErrorHistory(history, count)`**: `train_fcn` veya `train_regression_fcn` çıktısını kopyalar ve grafiği yeniden çizer.
 - **`clear()`**: Grafik verisini temizler.
-- **`paintEvent`**: `QPainter` ile sol altta (`800×190`) eksenleri, ızgarayı, başlangıç/son hata değerlerini ve epoch boyunca hata azalış eğrisini çizer (yüksek epoch sayılarında piksel kovası başına min/max örneklemesi uygular).
+- **`paintEvent`**: `QPainter` ile sağ altta eksenleri, ızgarayı, başlangıç/son hata değerlerini ve epoch boyunca hata azalış eğrisini çizer (yüksek epoch sayılarında piksel kovası başına min/max örneklemesi uygular).
 
 ### `PlaneScene` ve `Trainer` (`Trainer.h` / `Trainer.cpp` / `Trainer.ui`)
 - **`PlaneScene::mousePressEvent`**: `800×800` düzleme sol tıklandığında ekran Y eksenini matematiksel yöne çevirip (`-p.y()`) `pointClicked(x, y)` sinyalini gönderir.

@@ -7,7 +7,8 @@
 
 ErrorGraphWidget::ErrorGraphWidget(QWidget* parent) : QWidget(parent)
 {
-    setFixedSize(800, 190);
+    setMinimumSize(460, 230);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAutoFillBackground(false);
 }
 
@@ -47,9 +48,9 @@ void ErrorGraphWidget::paintEvent(QPaintEvent* /*event*/)
     painter.setPen(QPen(QColor(200, 206, 214), 1));
     painter.drawRect(rect().adjusted(0, 0, -1, -1));
 
-    const int leftMargin = 68;
-    const int rightMargin = 20;
-    const int topMargin = 28;
+    const int leftMargin = 62;
+    const int rightMargin = 16;
+    const int topMargin = 50;
     const int bottomMargin = 30;
     const QRect plotRect(leftMargin,
                          topMargin,
@@ -62,7 +63,7 @@ void ErrorGraphWidget::paintEvent(QPaintEvent* /*event*/)
     titleFont.setBold(true);
     painter.setFont(titleFont);
     painter.setPen(QColor(30, 41, 59));
-    painter.drawText(QRect(12, 4, 300, 20), Qt::AlignLeft | Qt::AlignVCenter, "Error History (Total Error vs Epoch)");
+    painter.drawText(QRect(12, 5, width() - 24, 18), Qt::AlignLeft | Qt::AlignVCenter, "Error History (Total Error vs Epoch)");
 
     if (errors.empty())
     {
@@ -71,7 +72,7 @@ void ErrorGraphWidget::paintEvent(QPaintEvent* /*event*/)
         painter.drawRect(plotRect);
 
         QFont emptyFont = font();
-        emptyFont.setPointSize(10);
+        emptyFont.setPointSize(9);
         painter.setFont(emptyFont);
         painter.setPen(QColor(148, 163, 184));
         painter.drawText(plotRect, Qt::AlignCenter, "Train the network to visualize error decay over epochs");
@@ -90,7 +91,7 @@ void ErrorGraphWidget::paintEvent(QPaintEvent* /*event*/)
         }
     }
 
-    // Header summary metrics
+    // Header summary metrics (second line so it never overlaps title on narrower panels)
     QFont statsFont = font();
     statsFont.setPointSize(8);
     painter.setFont(statsFont);
@@ -99,7 +100,7 @@ void ErrorGraphWidget::paintEvent(QPaintEvent* /*event*/)
         .arg(formatValue(errors.front()))
         .arg(formatValue(errors.back()))
         .arg(count);
-    painter.drawText(QRect(300, 4, width() - 314, 20), Qt::AlignRight | Qt::AlignVCenter, statsText);
+    painter.drawText(QRect(12, 23, width() - 24, 16), Qt::AlignLeft | Qt::AlignVCenter, statsText);
 
     const double yLow = 0.0;
     double yHigh = (maxErr > 0.0) ? maxErr * 1.05 : 1.0;
