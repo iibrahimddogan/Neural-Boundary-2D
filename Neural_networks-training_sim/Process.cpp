@@ -197,7 +197,12 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                     double netSum = net.b[bBase + k];
                     for (int j = 0; j < inSize; j++)
                     {
-                        const double xj = (l == 0) ? samples[step * inputDim + j] : outputs[prevBase + j];
+                        double xj;
+                        if (l == 0) {
+                            xj = samples[step * inputDim + j];
+                        } else {
+                            xj = outputs[prevBase + j];
+                        }
                         netSum += net.W[wBase + k * inSize + j] * xj;
                     }
 
@@ -259,7 +264,12 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                     for (int j = 0; j < inSize; j++)
                     {
                         const int wIdx = wBase + k * inSize + j;
-                        const double xj = (l == 0) ? samples[step * inputDim + j] : outputs[prevBase + j];
+                        double xj;
+                        if (l == 0) {
+                            xj = samples[step * inputDim + j];
+                        } else {
+                            xj = outputs[prevBase + j];
+                        }
                         const double dW = lrGrad * xj + momentum * prev_dW[wIdx];
                         net.W[wIdx] += dW;
                         prev_dW[wIdx] = dW;
@@ -336,7 +346,12 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                     double netSum = net.b[bBase + k];
                     for (int j = 0; j < inSize; j++)
                     {
-                        const double xj = (l == 0) ? samples[step * inputDim + j] : outputs[prevBase + j];
+                        double xj;
+                        if (l == 0) {
+                            xj = samples[step * inputDim + j];
+                        } else {
+                            xj = outputs[prevBase + j];
+                        }
                         netSum += net.W[wBase + k * inSize + j] * xj;
                     }
 
@@ -389,7 +404,12 @@ double learningRate, double momentum, double minError, int maxEpoch, int* outEpo
                     for (int j = 0; j < inSize; j++)
                     {
                         const int wIdx = wBase + k * inSize + j;
-                        const double xj = (l == 0) ? samples[step * inputDim + j] : outputs[prevBase + j];
+                        double xj;
+                        if (l == 0) {
+                            xj = samples[step * inputDim + j];
+                        } else {
+                            xj = outputs[prevBase + j];
+                        }
                         const double dW = lrGrad * xj + momentum * prev_dW[wIdx];
                         net.W[wIdx] += dW;
                         prev_dW[wIdx] = dW;
