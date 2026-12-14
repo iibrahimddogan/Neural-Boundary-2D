@@ -56,11 +56,11 @@ struct Network
   ```cpp
   W[wOffset[l] + k * inSize + j]
   ```
-- `l`. katmandaki `k`. nöronun biası, aktivasyonu ve deltası:
+- `l`. katmandaki `k`. nöronun biası, çıkışı ve gradyanı:
   ```cpp
   b[bOffset[l] + k]
-  act[bOffset[l] + k]
-  delta[bOffset[l] + k]
+  outputs[bOffset[l] + k]
+  gradients[bOffset[l] + k]
   ```
 
 ---
@@ -72,7 +72,7 @@ struct Network
   ```text
   f(net) = 2 / (1 + e^(-net)) - 1
   ```
-  Taşma (`overflow`) oluşmaması için `net > 500` durumunda `+1.0`, `net < -500` durumunda `-1.0` döndürür.
+  Taşma (`overflow`) ve gereksiz hesap oluşmaması için `net > 16` durumunda `+1.0`, `net < -16` durumunda `-1.0` döndürür.
 - **`bipolar_sigmoid_der(double fnet)`**:
   ```text
   f'(net) = 0.5 * (1 - f(net)^2)
@@ -110,17 +110,7 @@ void normalize_samples(const double* data, int numSample, int inputDim, const do
 
 ---
 
-### 3. `init_array_random`
-```cpp
-double* init_array_random(int len);
-```
-- **Amacı:** Verilen uzunlukta `[-0.5, 0.5]` aralığında rastgele `double` dizisi üreten genel amaçlı yardımcı fonksiyondur.
-- **Parametre:** `len` (dizi uzunluğu).
-- **Dönüş değeri:** `len <= 0` ise `nullptr`, aksi halde `new double[len]` ile ayrılmış rastgele dizinin adresi (çağıran taraf `delete[]` ile temizlemelidir).
-
----
-
-### 4. `build_class_mapping`
+### 3. `build_class_mapping`
 ```cpp
 int build_class_mapping(const int* targets, int numSample, int* labelToIndex, int* indexToLabel);
 ```
@@ -130,11 +120,11 @@ int build_class_mapping(const int* targets, int numSample, int* labelToIndex, in
   - `numSample`: Toplam nokta sayısı.
   - `labelToIndex` (boyut 9): Ham sınıf etiketinden ağ içi indekse dönüşüm tablosu (kullanılmayanlar `-1`).
   - `indexToLabel` (boyut 9): Ağın tahmin ettiği indeksi ekrandaki doğru renge çevirmek için ters eşleme tablosu.
-- **Dönüş değeri:** Kullanılan benzersiz sınıf sayısı (`classCount`). Geçersiz etiket (`< 0` veya `>= 9`) varsa `-1`.
+- **Dönüş değeri:** Kullanılan benzersiz sınıf sayısı (`classCount`).
 
 ---
 
-### 5. `create_network`
+### 4. `create_network`
 ```cpp
 Network create_network(int inputDim, const int* hiddenSizes, int numHiddenLayers, int outputDim);
 ```
@@ -149,18 +139,15 @@ Network create_network(int inputDim, const int* hiddenSizes, int numHiddenLayers
 
 ---
 
-### 6. `init_network_random`
+### 5. `init_network_random`
 ```cpp
 void init_network_random(Network& net);
 ```
-- **Amacı:** Ağırlık (`W`) ve bias (`b`) değerlerini rastgele başlatarak nöronlar arası simetriyi kırar.
-- **Ölçekleme:**
-  - Tek katmanlı ağda (`numLayers == 1`): klasik `[-0.5, 0.5]`.
-  - Çok katmanlı ağda (`numLayers > 1`): bipolar sigmoidin orijindeki eğimi `0.5` olduğundan, her katmanın giriş sayısına göre `±sqrt(3 / n_in)` (`0.5` ile `1.5` arasında sınırlandırılmış) aralığında rastgele değer atanır.
+- **Amacı:** Ağırlık (`W`) ve bias (`b`) değerlerini `[-0.5, 0.5]` aralığında rastgele başlatarak nöronlar arası simetriyi kırar.
 
 ---
 
-### 7. `free_network`
+### 6. `free_network`
 ```cpp
 void free_network(Network& net);
 ```
@@ -168,32 +155,48 @@ void free_network(Network& net);
 
 ---
 
-### 8. `train_fcn`
+### 7. `train_fcn` (Sınıflandırma Eğitimi)
 ```cpp
-double* train_fcn(const double* samples, const int* classTargets, const double* regressionTargets, int numSample, Network& net,
-TaskType taskType, int classCount, double learningRate, double momentum, double minError, int maxEpoch, int* outEpoch, double* outTotalError);
+double* train_fcn(const double* samples, const int* targets, int numSample, Network& net, int classCount,
+double learningRate, double momentum, double minError, int maxEpoch, int* outEpoch, double* outTotalError);
 ```
-- **Amacı:** Tek katmanlı ve çok katmanlı ağları, hem sınıflandırma hem regresyon modunda, momentumlu örnek bazlı (online) geri yayılım ile tek fonksiyonda eğitir.
+- **Amacı:** Tek katmanlı (`numLayers == 1`) ve çok katmanlı (`numLayers >= 2`) sınıflandırma ağlarını defterdeki yapıya uygun şekilde, örnek bazlı (online) geri yayılım ve momentum ile eğitir.
 - **Parametreler:**
-  - `samples`: Z-score normalize edilmiş girişler (`numSample * inputDim`).
-  - `classTargets`: Sınıflandırmada `0..classCount-1` hedefler (regresyonda `nullptr`).
-  - `regressionTargets`: Regresyonda Z-score normalize `y` hedefleri (sınıflandırmada `nullptr`).
+  - `samples`: Z-score normalize edilmiş girişler (`samples[step * inputDim + j]`).
+  - `targets`: `0..classCount-1` aralığında eşlenmiş sınıf hedefleri.
   - `numSample`: Örnek sayısı.
   - `net`: Eğitilecek ağ (`W` ve `b` yerinde güncellenir).
-  - `taskType`: `TaskType::Classification` veya `TaskType::Regression`.
-  - `classCount`: Sınıflandırmadaki aktif sınıf sayısı (`2` ise tek nöron `+1/-1`, `>= 3` ise `classCount` nöron one-vs-rest).
+  - `classCount`: Aktif sınıf sayısı (`2` ise tek nöron `+1/-1`, `>= 3` ise `classCount` nöron one-vs-rest).
   - `learningRate` (`η`), `momentum` (`α`), `minError`, `maxEpoch`: Eğitim hiperparametreleri.
   - `outEpoch`, `outTotalError`: Eğitimin bittiği epoch ve son toplam hatayı döndüren çıktı pointer'ları.
 - **Her adımdaki 4 aşama:**
-  1. **İleri Yayılım (Forward Pass):** Gizli katmanlarda `bipolar_sigmoid`, çıkış katmanında sınıflandırma için `bipolar_sigmoid`, regresyon için lineer aktivasyon (`O = net`) uygulanır.
-  2. **Çıkış Hatası ve Deltası:** `E = 0.5 * Σ (d_k - O_k)^2`. Çıkış deltası sınıflandırmada `δ_k = (d_k - O_k) * f'(O_k)`, regresyonda lineer türev `f' = 1` olduğu için `δ_k = (d_k - O_k)` olarak hesaplanır.
-  3. **Geri Yayılım (Backpropagation):** `numLayers >= 2` ise son gizli katmandan geriye doğru `δ_j^(l) = f'(a_j^(l)) * Σ (δ_k^(l+1) * W_kj^(l+1))` hesaplanır (`numLayers == 1` iken otomatik atlanır).
+  1. **İleri Yayılım (Forward Pass):** Tüm katmanlarda `bipolar_sigmoid(netSum)` uygulanır (`l == 0` için `samples[step * inputDim + j]`, sonraki katmanlarda `outputs[prevBase + j]`).
+  2. **Çıkış Hatası ve Gradyanı:** `E = 0.5 * Σ (d_k - o_k)^2`, `gradients[lastBase + k] = (d_k - o_k) * bipolar_sigmoid_der(o_k)`.
+  3. **Geri Yayılım (Backpropagation):** `numLayers >= 2` ise son gizli katmandan geriye doğru ağırlıklı gradyan toplamı çarpı `bipolar_sigmoid_der` hesaplanır (`numLayers == 1` iken otomatik atlanır).
   4. **Momentumlu Güncelleme:** Tüm katmanlarda önceki adım tamponları (`prev_dW`, `prev_db`) kullanılarak:
      ```text
-     ΔW(t) = η * δ * a_prev + α * ΔW(t - 1)
-     Δb(t) = η * δ          + α * Δb(t - 1)
+     ΔW(t) = η * gradient * x + α * ΔW(t - 1)
+     Δb(t) = η * gradient     + α * Δb(t - 1)
      ```
      uygulanır.
+- **Dönüş değeri:** Her epoch'taki toplam hatayı tutan `errorHistory` dizisi (`double*`).
+
+---
+
+### 8. `train_regression_fcn` (Regresyon Eğitimi)
+```cpp
+double* train_regression_fcn(const double* samples, const double* targets, int numSample, Network& net,
+double learningRate, double momentum, double minError, int maxEpoch, int* outEpoch, double* outTotalError);
+```
+- **Amacı:** Tek katmanlı (lineer doğru `y = mx + c`) ve çok katmanlı (parabol / polinom eğrisi) regresyon ağlarını momentumlu geri yayılım ile eğitir.
+- **Parametreler:**
+  - `samples`: Z-score normalize edilmiş `x` değerleri (`inputDim = 1`).
+  - `targets`: Z-score normalize edilmiş `y` hedef değerleri.
+  - `numSample`, `net`, `learningRate`, `momentum`, `minError`, `maxEpoch`, `outEpoch`, `outTotalError`: Eğitim parametreleri ve çıktıları.
+- **`train_fcn`'den farkı:**
+  - Gizli katmanlarda `bipolar_sigmoid`, çıkış katmanında (`l == numLayers - 1`) **lineer aktivasyon** (`outputs = netSum`) kullanılır.
+  - Lineer çıkışın türevi `1.0` olduğu için çıkış gradyanı doğrudan `err = targets[step] - outputs[lastBase]` olur.
+  - Tek katmanlı (`numLayers == 1`) olduğunda geri yayılım döngüsü atlanır ve doğrudan lineer doğru öğrenilir; çok katmanlı (`numLayers >= 2`) olduğunda gizli katmanlara geri yayılım yapılarak parabol/eğri öğrenilir.
 - **Dönüş değeri:** Her epoch'taki toplam hatayı tutan `errorHistory` dizisi (`double*`).
 
 ---
@@ -218,7 +221,7 @@ double Test_Forward_Regression(const double* x, const Network& net);
 ## 4. Arayüz ve Grafik Bileşenleri
 
 ### `ErrorGraphWidget` (`ErrorGraphWidget.h` / `ErrorGraphWidget.cpp`)
-- **`setErrorHistory(history, count)`**: `train_fcn` çıktısını kopyalar ve grafiği yeniden çizer.
+- **`setErrorHistory(history, count)`**: `train_fcn` veya `train_regression_fcn` çıktısını kopyalar ve grafiği yeniden çizer.
 - **`clear()`**: Grafik verisini temizler.
 - **`paintEvent`**: `QPainter` ile sol altta (`800×190`) eksenleri, ızgarayı, başlangıç/son hata değerlerini ve epoch boyunca hata azalış eğrisini çizer (yüksek epoch sayılarında piksel kovası başına min/max örneklemesi uygular).
 
@@ -229,4 +232,4 @@ double Test_Forward_Regression(const double* x, const Network& net);
 - **`onPointClicked` / `addClassificationPoint` / `addRegressionPoint`**: Tıklanan noktaları dinamik dizilere ekler ve düzleme çizer.
 - **`save_data` / `load_data`**: Sınıflandırma (`<dim> 400 400 <classCount>`) ve Regresyon (`REGRESSION 1 400 400`) dosyalarını kaydeder ve otomatik tanıyarak yükler.
 - **`clear_clicked` / `clearData`**: Tüm noktaları, karar haritasını / regresyon eğrisini, hata grafiğini ve özeti sıfırlar.
-- **`train_network`**: Verileri Z-score normalize eder, `create_network` + `init_network_random` + `train_fcn` çağırır, hata grafiğini günceller; sınıflandırmada karar haritası + `% Accuracy`, regresyonda yeşil doğru/eğri + `RMSE (px)` (tek katmanda ayrıca `Line: y = mx + c` denklemi) üretip özet panelinde gösterir.
+- **`train_network`**: Verileri Z-score normalize eder, `create_network` + `init_network_random` ardından moda göre `train_fcn` veya `train_regression_fcn` çağırır, hata grafiğini günceller; sınıflandırmada karar haritası + `% Accuracy`, regresyonda yeşil doğru/eğri + `RMSE (px)` (tek katmanda ayrıca `Line: y = mx + c` denklemi) üretip özet panelinde gösterir.

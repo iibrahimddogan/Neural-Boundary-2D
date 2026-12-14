@@ -1,5 +1,4 @@
 #include "Process.h"
-#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
@@ -154,24 +153,11 @@ void free_network(Network& net)
     net.numLayers = 0;
 }
 
-double* train_fcn(const double* samples, const int* classTargets, const double* regressionTargets, int numSample, Network& net,
-TaskType taskType, int classCount, double learningRate, double momentum, double minError, int maxEpoch, int* outEpoch, double* outTotalError)
+double* train_fcn(const double* samples, const int* targets, int numSample, Network& net, int classCount,
+double learningRate, double momentum, double minError, int maxEpoch, int* outEpoch, double* outTotalError)
 {
-    if (numSample <= 0 || net.numLayers <= 0 || !net.layerSizes || !net.wOffset || !net.bOffset || !net.W || !net.b || maxEpoch <= 0)
-    {
-        if (outEpoch) *outEpoch = 0;
-        if (outTotalError) *outTotalError = 0.0;
-        return nullptr;
-    }
-
-    if (taskType == TaskType::Classification && (!classTargets || classCount < 2))
-    {
-        if (outEpoch) *outEpoch = 0;
-        if (outTotalError) *outTotalError = 0.0;
-        return nullptr;
-    }
-
-    if (taskType == TaskType::Regression && !regressionTargets)
+    if (numSample <= 0 || !samples || !targets || classCount < 2 || net.numLayers <= 0 ||
+        !net.layerSizes || !net.wOffset || !net.bOffset || !net.W || !net.b || maxEpoch <= 0)
     {
         if (outEpoch) *outEpoch = 0;
         if (outTotalError) *outTotalError = 0.0;
@@ -197,103 +183,220 @@ TaskType taskType, int classCount, double learningRate, double momentum, double 
 
         for (int step = 0; step < numSample; step++)
         {
-            const double* inputVec = samples + step * inputDim;
-
-            for (int l = 0; l < numLayers; l++)
-            {
-                const int inSize = net.layerSizes[l];
-                const int outSize = net.layerSizes[l + 1];
-                const double* prevoutputs = (l == 0) ? inputVec : (outputs + net.bOffset[l - 1]);
-                const double* Wl = net.W + net.wOffset[l];
-                const double* bl = net.b + net.bOffset[l];
-                double* currentOutputs = outputs + net.bOffset[l];
-
-                const bool isLinearOutput = (taskType == TaskType::Regression && l == numLayers - 1);
-
-                for (int k = 0; k < outSize; k++)
-                {
-                    double sum = bl[k];
-                    const int rowOffset = k * inSize;
-                    for (int j = 0; j < inSize; j++)
-                        sum += Wl[rowOffset + j] * prevoutputs[j];
-
-                    currentOutputs[k] = isLinearOutput ? sum : bipolar_sigmoid(sum);
-                }
-            }
-
-            // 2. Output layer error and gradients: delta_k = (d_k - o_k) * f'(net_k)
-            const int last = numLayers - 1;
-            const double* lastOutputs = outputs + net.bOffset[last];
-            double* lastGradients = gradients + net.bOffset[last];
-
-            for (int k = 0; k < outputDim; k++)
-            {
-                double target = 0.0;
-                if (taskType == TaskType::Regression)
-                {
-                    target = regressionTargets[step];
-                }
-                else if (classCount == 2)
-                {
-                    target = (classTargets[step] == 0) ? 1.0 : -1.0;
-                }
-                else
-                {
-                    target = (classTargets[step] == k) ? 1.0 : -1.0;
-                }
-
-                const double err = target - lastOutputs[k];
-                const double fDer = (taskType == TaskType::Regression) ? 1.0 : bipolar_sigmoid_der(lastOutputs[k]);
-                lastGradients[k] = err * fDer;
-                totalError += 0.5 * err * err;
-            }
-
-            // 3. Backpropagate deltas through hidden layers (skipped automatically when numLayers == 1)
-            for (int l = last - 1; l >= 0; l--)
-            {
-                const int curSize = net.layerSizes[l + 1];
-                const int nextSize = net.layerSizes[l + 2];
-                const double* Wnext = net.W + net.wOffset[l + 1];
-                const double* nextGradiants = gradients + net.bOffset[l + 1];
-                const double* currentOutputs = outputs + net.bOffset[l];
-                double* curGradiants = gradients + net.bOffset[l];
-
-                for (int j = 0; j < curSize; j++)
-                {
-                    double weightedSum = 0.0;
-                    for (int k = 0; k < nextSize; k++)
-                        weightedSum += nextGradiants[k] * Wnext[k * curSize + j];
-
-                    curGradiants[j] = weightedSum * bipolar_sigmoid_der(currentOutputs[j]);
-                }
-            }
-
-            // 4. Weight and bias updates with momentum:
-            //    dW(t) = lr * gradients * prevoutputs + momentum * dW(t-1)
+            // 1. Forward pass (tek katman: l=0, cok katman: l=0..numLayers-1)
             for (int l = 0; l < numLayers; l++)
             {
                 const int inSize = net.layerSizes[l];
                 const int outSize = net.layerSizes[l + 1];
                 const int wBase = net.wOffset[l];
                 const int bBase = net.bOffset[l];
-                const double* prevoutputs = (l == 0) ? inputVec : (outputs + net.bOffset[l - 1]);
-                const double* curGradiants = gradients + bBase;
+                const int prevBase = (l > 0) ? net.bOffset[l - 1] : 0;
 
                 for (int k = 0; k < outSize; k++)
                 {
-                    const double lrDelta = learningRate * curGradiants[k];
-                    const int rowBase = wBase + k * inSize;
+                    double netSum = net.b[bBase + k];
+                    for (int j = 0; j < inSize; j++)
+                    {
+                        const double xj = (l == 0) ? samples[step * inputDim + j] : outputs[prevBase + j];
+                        netSum += net.W[wBase + k * inSize + j] * xj;
+                    }
+
+                    outputs[bBase + k] = bipolar_sigmoid(netSum);
+                }
+            }
+
+            // 2. Output layer error and gradient: delta_k = (d_k - o_k) * f'(net_k)
+            const int last = numLayers - 1;
+            const int lastBase = net.bOffset[last];
+
+            for (int k = 0; k < outputDim; k++)
+            {
+                double target = 0.0;
+                if (classCount == 2)
+                    target = (targets[step] == 0) ? 1.0 : -1.0;
+                else
+                    target = (targets[step] == k) ? 1.0 : -1.0;
+
+                const double out = outputs[lastBase + k];
+                const double err = target - out;
+                gradients[lastBase + k] = err * bipolar_sigmoid_der(out);
+                totalError += 0.5 * err * err;
+            }
+
+            // 3. Backpropagation for hidden layers (numLayers == 1 iken otomatik atlanir)
+            for (int l = last - 1; l >= 0; l--)
+            {
+                const int curSize = net.layerSizes[l + 1];
+                const int nextSize = net.layerSizes[l + 2];
+                const int curBase = net.bOffset[l];
+                const int nextBase = net.bOffset[l + 1];
+                const int nextWBase = net.wOffset[l + 1];
+
+                for (int j = 0; j < curSize; j++)
+                {
+                    double weightedSum = 0.0;
+                    for (int k = 0; k < nextSize; k++)
+                        weightedSum += gradients[nextBase + k] * net.W[nextWBase + k * curSize + j];
+
+                    gradients[curBase + j] = weightedSum * bipolar_sigmoid_der(outputs[curBase + j]);
+                }
+            }
+
+            // 4. Weight and bias updates with momentum:
+            //    dW(t) = learningRate * gradient * x + momentum * dW(t-1)
+            for (int l = 0; l < numLayers; l++)
+            {
+                const int inSize = net.layerSizes[l];
+                const int outSize = net.layerSizes[l + 1];
+                const int wBase = net.wOffset[l];
+                const int bBase = net.bOffset[l];
+                const int prevBase = (l > 0) ? net.bOffset[l - 1] : 0;
+
+                for (int k = 0; k < outSize; k++)
+                {
+                    const double lrGrad = learningRate * gradients[bBase + k];
 
                     for (int j = 0; j < inSize; j++)
                     {
-                        const int wIdx = rowBase + j;
-                        const double dW = lrDelta * prevoutputs[j] + momentum * prev_dW[wIdx];
+                        const int wIdx = wBase + k * inSize + j;
+                        const double xj = (l == 0) ? samples[step * inputDim + j] : outputs[prevBase + j];
+                        const double dW = lrGrad * xj + momentum * prev_dW[wIdx];
                         net.W[wIdx] += dW;
                         prev_dW[wIdx] = dW;
                     }
 
                     const int bIdx = bBase + k;
-                    const double db = lrDelta + momentum * prev_db[bIdx];
+                    const double db = lrGrad + momentum * prev_db[bIdx];
+                    net.b[bIdx] += db;
+                    prev_db[bIdx] = db;
+                }
+            }
+        }
+
+        errorHistory[epoch] = totalError;
+        epoch++;
+
+        if (!std::isfinite(totalError))
+            break;
+
+    } while (totalError > minError && epoch < maxEpoch);
+
+    delete[] outputs;
+    delete[] gradients;
+    delete[] prev_dW;
+    delete[] prev_db;
+
+    if (outEpoch) *outEpoch = epoch;
+    if (outTotalError) *outTotalError = totalError;
+
+    return errorHistory;
+}
+
+double* train_regression_fcn(const double* samples, const double* targets, int numSample, Network& net,
+double learningRate, double momentum, double minError, int maxEpoch, int* outEpoch, double* outTotalError)
+{
+    if (numSample <= 0 || !samples || !targets || net.numLayers <= 0 ||
+        !net.layerSizes || !net.wOffset || !net.bOffset || !net.W || !net.b ||
+        net.layerSizes[net.numLayers] != 1 || maxEpoch <= 0)
+    {
+        if (outEpoch) *outEpoch = 0;
+        if (outTotalError) *outTotalError = 0.0;
+        return nullptr;
+    }
+
+    const int numLayers = net.numLayers;
+    const int inputDim = net.layerSizes[0];
+
+    double* errorHistory = new double[maxEpoch];
+    double* outputs = new double[net.totalBiases]();
+    double* gradients = new double[net.totalBiases]();
+    double* prev_dW = new double[net.totalWeights]();
+    double* prev_db = new double[net.totalBiases]();
+
+    int epoch = 0;
+    double totalError = 0.0;
+
+    do
+    {
+        totalError = 0.0;
+
+        for (int step = 0; step < numSample; step++)
+        {
+            // 1. Forward pass (gizli katmanlar bipolar_sigmoid, cikis katmani lineer)
+            for (int l = 0; l < numLayers; l++)
+            {
+                const int inSize = net.layerSizes[l];
+                const int outSize = net.layerSizes[l + 1];
+                const int wBase = net.wOffset[l];
+                const int bBase = net.bOffset[l];
+                const int prevBase = (l > 0) ? net.bOffset[l - 1] : 0;
+
+                for (int k = 0; k < outSize; k++)
+                {
+                    double netSum = net.b[bBase + k];
+                    for (int j = 0; j < inSize; j++)
+                    {
+                        const double xj = (l == 0) ? samples[step * inputDim + j] : outputs[prevBase + j];
+                        netSum += net.W[wBase + k * inSize + j] * xj;
+                    }
+
+                    if (l == numLayers - 1)
+                        outputs[bBase + k] = netSum;
+                    else
+                        outputs[bBase + k] = bipolar_sigmoid(netSum);
+                }
+            }
+
+            // 2. Output layer error and gradient (lineer cikista f'(net) = 1.0)
+            const int last = numLayers - 1;
+            const int lastBase = net.bOffset[last];
+            const double err = targets[step] - outputs[lastBase];
+            gradients[lastBase] = err;
+            totalError += 0.5 * err * err;
+
+            // 3. Backpropagation for hidden layers (tek katmanli lineer regresyonda atlanir)
+            for (int l = last - 1; l >= 0; l--)
+            {
+                const int curSize = net.layerSizes[l + 1];
+                const int nextSize = net.layerSizes[l + 2];
+                const int curBase = net.bOffset[l];
+                const int nextBase = net.bOffset[l + 1];
+                const int nextWBase = net.wOffset[l + 1];
+
+                for (int j = 0; j < curSize; j++)
+                {
+                    double weightedSum = 0.0;
+                    for (int k = 0; k < nextSize; k++)
+                        weightedSum += gradients[nextBase + k] * net.W[nextWBase + k * curSize + j];
+
+                    gradients[curBase + j] = weightedSum * bipolar_sigmoid_der(outputs[curBase + j]);
+                }
+            }
+
+            // 4. Weight and bias updates with momentum
+            for (int l = 0; l < numLayers; l++)
+            {
+                const int inSize = net.layerSizes[l];
+                const int outSize = net.layerSizes[l + 1];
+                const int wBase = net.wOffset[l];
+                const int bBase = net.bOffset[l];
+                const int prevBase = (l > 0) ? net.bOffset[l - 1] : 0;
+
+                for (int k = 0; k < outSize; k++)
+                {
+                    const double lrGrad = learningRate * gradients[bBase + k];
+
+                    for (int j = 0; j < inSize; j++)
+                    {
+                        const int wIdx = wBase + k * inSize + j;
+                        const double xj = (l == 0) ? samples[step * inputDim + j] : outputs[prevBase + j];
+                        const double dW = lrGrad * xj + momentum * prev_dW[wIdx];
+                        net.W[wIdx] += dW;
+                        prev_dW[wIdx] = dW;
+                    }
+
+                    const int bIdx = bBase + k;
+                    const double db = lrGrad + momentum * prev_db[bIdx];
                     net.b[bIdx] += db;
                     prev_db[bIdx] = db;
                 }

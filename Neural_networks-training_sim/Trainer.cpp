@@ -648,8 +648,17 @@ void Trainer::train_network()
 
     int epoch = 0;
     double totalError = 0.0;
-    double* errorHistory = train_fcn(normalized, mappedTargets, normRegTargets, N, net,
-    currentMode, classCount, learningRate, momentum, minError, maxEpoch, &epoch, &totalError);
+    double* errorHistory = nullptr;
+    if (currentMode == TaskType::Classification)
+    {
+        errorHistory = train_fcn(normalized, mappedTargets, N, net, classCount,
+        learningRate, momentum, minError, maxEpoch, &epoch, &totalError);
+    }
+    else
+    {
+        errorHistory = train_regression_fcn(normalized, normRegTargets, N, net,
+        learningRate, momentum, minError, maxEpoch, &epoch, &totalError);
+    }
 
     // Plot error decay over epochs in bottom-left graph
     errorGraph->setErrorHistory(errorHistory, epoch);
