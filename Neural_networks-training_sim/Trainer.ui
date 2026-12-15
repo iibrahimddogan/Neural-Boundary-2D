@@ -353,7 +353,7 @@
                         </font>
                        </property>
                        <property name="text">
-                        <string>Hidden Layers</string>
+                        <string>Layers</string>
                        </property>
                       </widget>
                      </item>
@@ -390,7 +390,7 @@
                       </font>
                      </property>
                      <property name="text">
-                      <string>Hidden Neurons (space-separated)</string>
+                      <string>Neurons</string>
                      </property>
                     </widget>
                    </item>
@@ -404,9 +404,6 @@
                        <pointsize>10</pointsize>
                        <bold>false</bold>
                       </font>
-                     </property>
-                     <property name="placeholderText">
-                      <string>Single layer (no hidden)</string>
                      </property>
                     </widget>
                    </item>
@@ -772,8 +769,7 @@
                       </font>
                      </property>
                      <property name="text">
-                      <string>No training run yet.
-Place points on the plane and click Train.</string>
+                      <string></string>
                      </property>
                      <property name="alignment">
                       <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>

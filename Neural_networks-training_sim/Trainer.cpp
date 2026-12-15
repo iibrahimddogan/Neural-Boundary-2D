@@ -142,12 +142,10 @@ void Trainer::onHiddenLayersChanged(int count)
     {
         ui.LineEdit_HiddenNeurons->setEnabled(false);
         ui.LineEdit_HiddenNeurons->clear();
-        ui.LineEdit_HiddenNeurons->setPlaceholderText("Single layer (no hidden)");
     }
     else
     {
         ui.LineEdit_HiddenNeurons->setEnabled(true);
-        ui.LineEdit_HiddenNeurons->setPlaceholderText(QString("e.g. %1").arg(hiddenExampleText(count)));
     }
 }
 
@@ -242,7 +240,7 @@ void Trainer::clearData()
     if (errorGraph)
         errorGraph->clear();
 
-    ui.label_Summary->setText("No training run yet.\nPlace points on the plane and click Train.");
+    ui.label_Summary->clear();
 
     if (currentMode == TaskType::Classification)
         ui.Spinbox_InputDim->setEnabled(true);
@@ -742,12 +740,7 @@ void Trainer::train_network()
         }
 
         ui.label_Summary->setText(summary);
-        statusBar()->showMessage(
-            QString("Classification done | arch=%1 | epoch=%2 | totalError=%3 | acc=%4%")
-                .arg(archStr)
-                .arg(epoch)
-                .arg(totalError, 0, 'f', 6)
-                .arg(acc, 0, 'f', 1));
+        statusBar()->clearMessage();
     }
     else if (!std::isfinite(totalError))
     {
@@ -835,12 +828,7 @@ void Trainer::train_network()
         }
 
         ui.label_Summary->setText(summary);
-        statusBar()->showMessage(
-            QString("Regression done | arch=%1 | epoch=%2 | totalError=%3 | RMSE=%4 px")
-                .arg(archStr)
-                .arg(epoch)
-                .arg(totalError, 0, 'f', 6)
-                .arg(rmse, 0, 'f', 2));
+        statusBar()->clearMessage();
     }
 
     QApplication::restoreOverrideCursor();

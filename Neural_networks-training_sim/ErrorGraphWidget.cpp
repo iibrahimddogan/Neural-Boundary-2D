@@ -63,21 +63,10 @@ void ErrorGraphWidget::paintEvent(QPaintEvent* /*event*/)
     titleFont.setBold(true);
     painter.setFont(titleFont);
     painter.setPen(QColor(30, 41, 59));
-    painter.drawText(QRect(12, 5, width() - 24, 18), Qt::AlignLeft | Qt::AlignVCenter, "Error History (Total Error vs Epoch)");
+    painter.drawText(QRect(12, 5, width() - 24, 18), Qt::AlignLeft | Qt::AlignVCenter, "Error History");
 
     if (errors.empty())
-    {
-        // Subtle empty plot frame
-        painter.setPen(QPen(QColor(226, 232, 240), 1));
-        painter.drawRect(plotRect);
-
-        QFont emptyFont = font();
-        emptyFont.setPointSize(9);
-        painter.setFont(emptyFont);
-        painter.setPen(QColor(148, 163, 184));
-        painter.drawText(plotRect, Qt::AlignCenter, "Train the network to visualize error decay over epochs");
         return;
-    }
 
     const int count = static_cast<int>(errors.size());
     double minErr = errors[0];
